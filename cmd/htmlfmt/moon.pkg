@@ -1,6 +1,6 @@
 import {
   "bobzhang/html_parser",
-  "moonbit-community/miniio",
+  "bobzhang/portable_cli/internal/miniio",
   "moonbitlang/core/argparse",
   "moonbitlang/core/string",
 }

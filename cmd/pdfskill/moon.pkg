@@ -4,7 +4,7 @@ import {
   "moonbitlang/pdflite/flate",
   "moonbitlang/pdflite/reader",
   "moonbitlang/pdflite/syntax",
-  "moonbit-community/miniio",
+  "bobzhang/portable_cli/internal/miniio",
   "moonbitlang/core/argparse",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
