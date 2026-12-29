@@ -1,6 +1,6 @@
 # DOCX2HTML Skill
 
-The `docx2html` skill wraps the native MoonBit `bobzhang/docx2html` CLI. The
+The `docx2html` skill wraps the native MoonBit `moonbitlang/docx2html` CLI. The
 wrapper installs and caches the binary on first use, then delegates all
 arguments unchanged.
 

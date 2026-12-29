@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="${DOCX2HTML_VERSION:-0.5.0}"
-package="bobzhang/docx2html/cmd/docx2html@${version}"
+version="${DOCX2HTML_VERSION:-0.8.2}"
+package="moonbitlang/docx2html/cmd/docx2html@${version}"
 
 if [ -n "${DOCX2HTML_BIN:-}" ]; then
   exec "$DOCX2HTML_BIN" "$@"

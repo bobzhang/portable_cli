@@ -1,12 +1,12 @@
 ---
 name: docx2html
-description: Use this when a user asks to convert local Word DOCX files to HTML or Markdown, apply Mammoth-style style maps, extract DOCX images beside converted HTML, or run the native MoonBit bobzhang/docx2html converter.
+description: Use this when a user asks to convert local Word DOCX files to HTML or Markdown, apply Mammoth-style style maps, extract DOCX images beside converted HTML, or run the native MoonBit moonbitlang/docx2html converter.
 ---
 
 # DOCX to HTML
 
 Use this skill to convert WASI-independent local `.docx` files with the native
-MoonBit `bobzhang/docx2html` CLI. It is best for semantic DOCX conversion to
+MoonBit `moonbitlang/docx2html` CLI. It is best for semantic DOCX conversion to
 HTML or Markdown, Mammoth-style style maps, and extracted image output.
 
 ## Quick Start
@@ -60,7 +60,7 @@ skills/docx2html/scripts/docx2html.sh \
 ## Caveats
 
 This is a native MoonBit CLI skill, not a bundled Wasm `moonrun` artifact. The
-wrapper installs and caches `bobzhang/docx2html/cmd/docx2html@0.5.0` with
+wrapper installs and caches `moonbitlang/docx2html/cmd/docx2html@0.8.2` with
 `moon install` if `docx2html` is not already on `PATH`. The converter targets
 semantic HTML/Markdown output rather than pixel-perfect Word layout, and it
 handles `.docx`, not legacy `.doc` files.
