@@ -1,0 +1,676 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+}
+----
+
+///|
+const TMP_DIR : String = ".tmp/portable-cli-smoke"
+
+///|
+const WASMTIME_RUNTIME : String = "wasm/moonbit-sys-unstable.wat"
+
+///|
+async fn run_inherit(cmd : String, args : Array[String]) -> Unit {
+  @process.run(cmd, args, accepted_exit_code=code => code == 0) |> ignore
+}
+
+///|
+async fn run_capture(cmd : String, args : Array[String]) -> String {
+  let result = @process.run(cmd, args, stdout=Collect, stderr=Inherit, accepted_exit_code=code => {
+    code == 0
+  })
+  result.stdout_text()
+}
+
+///|
+fn assert_contains(
+  label : String,
+  content : String,
+  expected : String,
+) -> Unit raise {
+  if !content.contains(expected) {
+    fail(
+      "[\{label}] expected output to contain \{expected.escape()}, got:\n\{content}",
+    )
+  }
+}
+
+///|
+async fn check_cmd(
+  cmd : String,
+  args : Array[String],
+  expected : Array[String],
+) -> Unit {
+  let output = run_capture(cmd, args)
+  let label = "\{cmd} \{args.join(" ")}"
+  for needle in expected {
+    assert_contains(label, output, needle)
+  }
+}
+
+///|
+async fn check_cmd_file(
+  cmd : String,
+  args : Array[String],
+  output_file : String,
+  expected : Array[String],
+) -> Unit {
+  run_inherit(cmd, args)
+  let content = @fs.read_text(output_file)
+  let label = "\{cmd} \{args.join(" ")} -> \{output_file}"
+  for needle in expected {
+    assert_contains(label, content, needle)
+  }
+}
+
+///|
+async fn check_moon_cmd(
+  pkg : String,
+  cli_args : Array[String],
+  expected : Array[String],
+) -> Unit {
+  let args : Array[String] = ["run", "--target", "wasm", pkg, "--"]
+  args.append(cli_args)
+  check_cmd("moon", args, expected)
+}
+
+///|
+async fn check_moon_cmd_file(
+  pkg : String,
+  cli_args : Array[String],
+  output_file : String,
+  expected : Array[String],
+) -> Unit {
+  let args : Array[String] = ["run", "--target", "wasm", pkg, "--"]
+  args.append(cli_args)
+  check_cmd_file("moon", args, output_file, expected)
+}
+
+///|
+async fn check_moonrun(
+  wasm_path : String,
+  cli_args : Array[String],
+  expected : Array[String],
+) -> Unit {
+  let args : Array[String] = [wasm_path]
+  args.append(cli_args)
+  check_cmd("moonrun", args, expected)
+}
+
+///|
+async fn check_wasmtime(
+  wasm_path : String,
+  cli_args : Array[String],
+  expected : Array[String],
+) -> Unit {
+  let args : Array[String] = [
+    "run",
+    "--dir",
+    ".::.",
+    "--preload",
+    "__moonbit_sys_unstable=\{WASMTIME_RUNTIME}",
+    wasm_path,
+  ]
+  args.append(cli_args)
+  check_cmd("wasmtime", args, expected)
+}
+
+///|
+async fn check_wasmtime_file(
+  wasm_path : String,
+  cli_args : Array[String],
+  output_file : String,
+  expected : Array[String],
+) -> Unit {
+  let args : Array[String] = [
+    "run",
+    "--dir",
+    ".::.",
+    "--preload",
+    "__moonbit_sys_unstable=\{WASMTIME_RUNTIME}",
+    wasm_path,
+  ]
+  args.append(cli_args)
+  check_cmd_file("wasmtime", args, output_file, expected)
+}
+
+///|
+async fn has_wasmtime() -> Bool {
+  try {
+    let result = @process.run(
+      "wasmtime",
+      ["--version"],
+      stdout=Discard,
+      stderr=Discard,
+    )
+    result.exit_code == 0
+  } catch {
+    _ => false
+  }
+}
+
+///|
+async fn find_built_wasm(cmd_name : String) -> String {
+  let matches : Array[String] = []
+  let suffix = "/cmd/\{cmd_name}"
+  @fs.walk("_build/wasm/debug/build", fn(dir, entries) {
+    if dir.has_suffix(suffix) || dir == "cmd/\{cmd_name}" {
+      for entry in entries {
+        if entry.has_suffix(".wasm") {
+          matches.push("\{dir}/\{entry}")
+        }
+      }
+    }
+  })
+  matches.sort()
+  match matches.get(0) {
+    Some(path) => path
+    None => fail("built wasm artifact not found for cmd/\{cmd_name}")
+  }
+}
+
+///|
+async fn write_fixtures(tmp : String) -> Unit {
+  @fs.remove(tmp, recursive=true, allow_missing=true)
+  @fs.mkdir("\{tmp}/src/nested", recursive=true, allow_existing=true)
+  @fs.write_text("\{tmp}/src/a.txt", "alpha\n")
+  @fs.write_text("\{tmp}/src/nested/b.txt", "beta\n")
+  @fs.write_text("\{tmp}/README.md", "# Smoke\n\nPortable repo pack.\n")
+  @fs.write_text(
+    "\{tmp}/input.html",
+    "<section><p>File <em>input</em></p></section>\n",
+  )
+  @fs.write_text(
+    "\{tmp}/input.txt",
+    "MoonBit wasm wasm portable CLI\nMoonBit CLI\n",
+  )
+  @fs.write_text(
+    "\{tmp}/data.json",
+    "{\"items\":[{\"name\":\"moon\"},{\"name\":\"wasm\"}],\"ok\":true}\n",
+  )
+  @fs.write_text("\{tmp}/data.csv", "id,name,score\n1,Ada,9.5\n2,Bob,7\n")
+  @fs.write_text(
+    "\{tmp}/note.md",
+    [
+      "---", "title: Smoke", "---", "", "# Smoke", "", "See [MoonBit](https://www.moonbitlang.com) and [empty]().",
+      "", "- [ ] todo", "- [x] done", "", "```moonbit", "fn main {}", "```", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/icon.svg",
+    [
+      "<svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" onload=\"boot()\">",
+      "  <image href=\"https://example.com/pixel.png\" width=\"1\" height=\"1\"/>",
+      "  <script>alert(1)</script>", "</svg>", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/config.toml",
+    [
+      "name = \"smoke\"", "", "[package]", "version = \"1.0.0\"", "enabled = true",
+      "", "[package]", "duplicate = true", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/change.diff",
+    [
+      "diff --git a/a.txt b/a.txt", "--- a/a.txt", "+++ b/a.txt", "@@ -1 +1 @@",
+      "-old", "+new", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/secrets.env",
+    "OPENAI_API_KEY=sk-test-abcdefghijklmnopqrstuvwxyz1234567890\n",
+  )
+  @fs.write_text(
+    "\{tmp}/input.pdf",
+    [
+      "%PDF-1.4", "1 0 obj", "<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>",
+      "endobj", "2 0 obj", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "endobj",
+      "3 0 obj", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>", "endobj",
+      "xref", "0 4", "0000000000 65535 f", "trailer", "<< /Root 1 0 R /Size 4 >>",
+      "startxref", "187", "%%EOF", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/link.pdf",
+    [
+      "%PDF-1.4", "1 0 obj", "<< /Type /Annot /Subtype /Link /A << /S /URI /URI (https://example.com) >> >>",
+      "endobj", "%%EOF", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/form.pdf",
+    [
+      "%PDF-1.4", "1 0 obj", "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+      "endobj", "2 0 obj", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "endobj",
+      "3 0 obj", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>",
+      "endobj", "4 0 obj", "<< /Fields [5 0 R] /NeedAppearances true >>", "endobj",
+      "5 0 obj", "<< /Type /Annot /Subtype /Widget /FT /Tx /T (email) /V (agent@example.com) /Ff 0 >>",
+      "endobj", "xref", "0 6", "0000000000 65535 f", "trailer", "<< /Root 1 0 R /Size 6 >>",
+      "startxref", "0", "%%EOF", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/image.pdf",
+    [
+      "%PDF-1.4", "1 0 obj", "<< /Type /Catalog /Pages 2 0 R >>", "endobj", "2 0 obj",
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "endobj", "3 0 obj", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Resources << /XObject << /Im1 4 0 R >> >> >>",
+      "endobj", "4 0 obj", "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>",
+      "stream", "A", "endstream", "endobj", "xref", "0 5", "0000000000 65535 f",
+      "trailer", "<< /Root 1 0 R /Size 5 >>", "startxref", "0", "%%EOF", "",
+    ].join("\n"),
+  )
+  @fs.write_text(
+    "\{tmp}/action.pdf",
+    [
+      "%PDF-1.4", "1 0 obj", "<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
+      "endobj", "2 0 obj", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "endobj",
+      "3 0 obj", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>", "endobj",
+      "4 0 obj", "<< /S /JavaScript /JS (app.alert(\"hello\")) >>", "endobj", "xref",
+      "0 5", "0000000000 65535 f", "trailer", "<< /Root 1 0 R /Size 5 >>", "startxref",
+      "0", "%%EOF", "",
+    ].join("\n"),
+  )
+}
+
+///|
+async fn run_smoke(tmp : String) -> Unit {
+  run_inherit("moon", ["check", "--target", "wasm"])
+  run_inherit("moon", ["test", "--target", "wasm"])
+  run_inherit("moon", ["cram", "test", "tests/cram"])
+
+  write_fixtures(tmp)
+
+  check_moon_cmd("cmd/cow", ["--width", "24", "portable", "wasm", "cli"], [
+    "portable wasm cli",
+  ])
+  check_moonrun(
+    "skills/portable-cow/assets/cow.wasm",
+    ["--width", "24", "portable", "wasm", "cli"],
+    ["portable wasm cli"],
+  )
+
+  check_moon_cmd("cmd/datascout", ["--file", "\{tmp}/data.csv"], [
+    "Data Scout", "score | number",
+  ])
+
+  check_moon_cmd("cmd/diffskill", ["--file", "\{tmp}/change.diff"], [
+    "Diff Skill", "additions: 1",
+  ])
+
+  check_moon_cmd_file(
+    "cmd/htmlfmt",
+    ["--file", "\{tmp}/input.html", "--output", "\{tmp}/formatted.html"],
+    "\{tmp}/formatted.html",
+    ["<p>File <em>input</em></p>"],
+  )
+  check_moon_cmd("cmd/htmlfmt", ["--inspect", "--file", "\{tmp}/input.html"], [
+    "HTML Inspect",
+  ])
+  check_moon_cmd("cmd/htmlfmt", ["--text", "--file", "\{tmp}/input.html"], [
+    "File input",
+  ])
+  check_moon_cmd("cmd/htmlfmt", ["--markdown", "--file", "\{tmp}/input.html"], [
+    "File *input*",
+  ])
+  check_moon_cmd(
+    "cmd/htmlfmt",
+    ["--select", "p em", "--json", "--file", "\{tmp}/input.html"],
+    ["\"name\":\"em\""],
+  )
+  check_moonrun(
+    "skills/portable-html/assets/htmlfmt.wasm",
+    ["--markdown", "--file", "\{tmp}/input.html"],
+    ["File *input*"],
+  )
+  check_moonrun(
+    "skills/portable-html/assets/htmlfmt.wasm",
+    ["--select", "p em", "--json", "--file", "\{tmp}/input.html"],
+    ["\"name\":\"em\""],
+  )
+
+  check_moon_cmd(
+    "cmd/jqlet",
+    ["--file", "\{tmp}/data.json", "--get", "items[1].name", "--raw"],
+    ["wasm"],
+  )
+  check_moon_cmd_file(
+    "cmd/jqlet",
+    [
+      "--file",
+      "\{tmp}/data.json",
+      "--get",
+      "ok",
+      "--compact",
+      "--output",
+      "\{tmp}/ok.json",
+    ],
+    "\{tmp}/ok.json",
+    ["true"],
+  )
+  check_moonrun(
+    "skills/portable-jqlet/assets/jqlet.wasm",
+    ["--file", "\{tmp}/data.json", "--get", "items[0].name", "--raw"],
+    ["moon"],
+  )
+
+  check_moon_cmd(
+    "cmd/mdskill",
+    ["--file", "\{tmp}/note.md", "--section", "outline"],
+    ["# Smoke"],
+  )
+  check_moon_cmd("cmd/mdskill", ["--file", "\{tmp}/note.md", "--json"], [
+    "\"links\"",
+  ])
+  check_moonrun(
+    "skills/portable-markdown/assets/mdskill.wasm",
+    ["--file", "\{tmp}/note.md", "--section", "tasks"],
+    ["done"],
+  )
+
+  check_moon_cmd("cmd/pdfskill", ["doctor", "\{tmp}/input.pdf"], [
+    "info risk: active-content",
+  ])
+  check_moon_cmd("cmd/pdfskill", ["pages", "\{tmp}/form.pdf"], ["PDF Pages"])
+  check_moon_cmd("cmd/pdfskill", ["images", "\{tmp}/image.pdf"], ["/DeviceGray"])
+  check_moon_cmd("cmd/pdfskill", ["actions", "\{tmp}/action.pdf"], [
+    "/JavaScript",
+  ])
+  check_moon_cmd("cmd/pdfskill", ["links", "\{tmp}/link.pdf"], [
+    "https://example.com",
+  ])
+  check_moon_cmd("cmd/pdfskill", ["forms", "\{tmp}/form.pdf"], [
+    "agent@example.com",
+  ])
+
+  check_moon_cmd_file(
+    "cmd/repopack",
+    [
+      "--max-files",
+      "24",
+      "--max-chars",
+      "80",
+      "--output",
+      "\{tmp}/repo.md",
+      tmp,
+    ],
+    "\{tmp}/repo.md",
+    ["Portable repo pack"],
+  )
+  check_moon_cmd_file(
+    "cmd/repopack",
+    [
+      "--stats",
+      "--budget-chars",
+      "80",
+      "--max-files",
+      "24",
+      "--max-chars",
+      "80",
+      "--output",
+      "\{tmp}/repo-budget.md",
+      tmp,
+    ],
+    "\{tmp}/repo-budget.md",
+    ["Extension Summary"],
+  )
+  check_moon_cmd_file(
+    "cmd/repopack",
+    [
+      "--redact-secrets",
+      "--ext",
+      "env,md,txt",
+      "--max-files",
+      "24",
+      "--max-chars",
+      "120",
+      "--output",
+      "\{tmp}/repo-redacted.md",
+      tmp,
+    ],
+    "\{tmp}/repo-redacted.md",
+    ["[REDACTED:api-key]"],
+  )
+
+  check_moon_cmd("cmd/secretscan", [tmp], ["openai-style api key"])
+
+  check_moon_cmd("cmd/svgcheck", ["--file", "\{tmp}/icon.svg"], [
+    "event handler attribute present",
+  ])
+  check_moon_cmd("cmd/svgcheck", ["--file", "\{tmp}/icon.svg", "--json"], [
+    "\"scripts\":1",
+  ])
+  check_moonrun(
+    "skills/portable-svg/assets/svgcheck.wasm",
+    ["--file", "\{tmp}/icon.svg", "--json"],
+    ["\"scripts\":1"],
+  )
+
+  check_moon_cmd(
+    "cmd/tomlskill",
+    ["--file", "\{tmp}/config.toml", "--section", "issues"],
+    ["duplicate table: package"],
+  )
+  check_moon_cmd(
+    "cmd/tomlskill",
+    ["--file", "\{tmp}/config.toml", "--get", "package.version", "--raw"],
+    ["\"1.0.0\""],
+  )
+  check_moonrun(
+    "skills/portable-toml/assets/tomlskill.wasm",
+    ["--file", "\{tmp}/config.toml", "--get", "package.version", "--raw"],
+    ["\"1.0.0\""],
+  )
+
+  check_moon_cmd("cmd/tree", ["--depth", "2", "\{tmp}/src"], ["nested/"])
+  check_moonrun(
+    "skills/portable-tree/assets/tree.wasm",
+    ["--depth", "2", "\{tmp}/src"],
+    ["nested/"],
+  )
+
+  check_moon_cmd(
+    "cmd/pulse",
+    ["--file", "\{tmp}/input.txt", "--top", "3", "--width", "12"],
+    ["wasm"],
+  )
+  check_moonrun(
+    "skills/portable-pulse/assets/pulse.wasm",
+    ["--file", "\{tmp}/input.txt", "--top", "2", "--width", "8"],
+    ["wasm"],
+  )
+
+  run_inherit("moon", [
+    "build", "--target", "wasm", "cmd/cow", "cmd/datascout", "cmd/diffskill", "cmd/htmlfmt",
+    "cmd/jqlet", "cmd/mdskill", "cmd/pdfskill", "cmd/repopack", "cmd/secretscan",
+    "cmd/svgcheck", "cmd/tomlskill", "cmd/tree", "cmd/pulse",
+  ])
+
+  if has_wasmtime() {
+    let cow_wasm = find_built_wasm("cow")
+    let datascout_wasm = find_built_wasm("datascout")
+    let diffskill_wasm = find_built_wasm("diffskill")
+    let htmlfmt_wasm = find_built_wasm("htmlfmt")
+    let jqlet_wasm = find_built_wasm("jqlet")
+    let mdskill_wasm = find_built_wasm("mdskill")
+    let pdfskill_wasm = find_built_wasm("pdfskill")
+    let repopack_wasm = find_built_wasm("repopack")
+    let secretscan_wasm = find_built_wasm("secretscan")
+    let svgcheck_wasm = find_built_wasm("svgcheck")
+    let tomlskill_wasm = find_built_wasm("tomlskill")
+    let tree_wasm = find_built_wasm("tree")
+    let pulse_wasm = find_built_wasm("pulse")
+
+    check_wasmtime(cow_wasm, ["--width", "24", "portable", "wasm", "cli"], [
+      "portable wasm cli",
+    ])
+
+    check_wasmtime(datascout_wasm, ["--file", "\{tmp}/data.csv"], [
+      "Data Scout", "score | number",
+    ])
+
+    check_wasmtime(diffskill_wasm, ["--file", "\{tmp}/change.diff"], [
+      "Diff Skill", "additions: 1",
+    ])
+
+    check_wasmtime_file(
+      htmlfmt_wasm,
+      [
+        "--file",
+        "\{tmp}/input.html",
+        "--output",
+        "\{tmp}/formatted-wasmtime.html",
+      ],
+      "\{tmp}/formatted-wasmtime.html",
+      ["<p>File <em>input</em></p>"],
+    )
+    check_wasmtime(htmlfmt_wasm, ["--inspect", "--file", "\{tmp}/input.html"], [
+      "HTML Inspect",
+    ])
+    check_wasmtime(htmlfmt_wasm, ["--text", "--file", "\{tmp}/input.html"], [
+      "File input",
+    ])
+    check_wasmtime(
+      htmlfmt_wasm,
+      ["--markdown", "--file", "\{tmp}/input.html"],
+      ["File *input*"],
+    )
+    check_wasmtime(
+      htmlfmt_wasm,
+      ["--select", "p em", "--json", "--file", "\{tmp}/input.html"],
+      ["\"name\":\"em\""],
+    )
+
+    check_wasmtime(
+      jqlet_wasm,
+      ["--file", "\{tmp}/data.json", "--get", "items[1].name", "--raw"],
+      ["wasm"],
+    )
+    check_wasmtime_file(
+      jqlet_wasm,
+      [
+        "--file",
+        "\{tmp}/data.json",
+        "--get",
+        "ok",
+        "--compact",
+        "--output",
+        "\{tmp}/ok-wasmtime.json",
+      ],
+      "\{tmp}/ok-wasmtime.json",
+      ["true"],
+    )
+
+    check_wasmtime(
+      mdskill_wasm,
+      ["--file", "\{tmp}/note.md", "--section", "outline"],
+      ["# Smoke"],
+    )
+    check_wasmtime(mdskill_wasm, ["--file", "\{tmp}/note.md", "--json"], [
+      "\"links\"",
+    ])
+
+    check_wasmtime(pdfskill_wasm, ["doctor", "\{tmp}/input.pdf"], [
+      "info risk: active-content",
+    ])
+    check_wasmtime(pdfskill_wasm, ["pages", "\{tmp}/form.pdf"], ["PDF Pages"])
+    check_wasmtime(pdfskill_wasm, ["images", "\{tmp}/image.pdf"], [
+      "/DeviceGray",
+    ])
+    check_wasmtime(pdfskill_wasm, ["actions", "\{tmp}/action.pdf"], [
+      "/JavaScript",
+    ])
+    check_wasmtime(pdfskill_wasm, ["links", "\{tmp}/link.pdf"], [
+      "https://example.com",
+    ])
+    check_wasmtime(pdfskill_wasm, ["forms", "\{tmp}/form.pdf"], [
+      "agent@example.com",
+    ])
+
+    check_wasmtime_file(
+      repopack_wasm,
+      [
+        "--max-files",
+        "24",
+        "--max-chars",
+        "80",
+        "--output",
+        "\{tmp}/repo-wasmtime.md",
+        tmp,
+      ],
+      "\{tmp}/repo-wasmtime.md",
+      ["Portable repo pack"],
+    )
+    check_wasmtime_file(
+      repopack_wasm,
+      [
+        "--stats",
+        "--budget-chars",
+        "80",
+        "--max-files",
+        "24",
+        "--max-chars",
+        "80",
+        "--output",
+        "\{tmp}/repo-budget-wasmtime.md",
+        tmp,
+      ],
+      "\{tmp}/repo-budget-wasmtime.md",
+      ["Extension Summary"],
+    )
+    check_wasmtime_file(
+      repopack_wasm,
+      [
+        "--redact-secrets",
+        "--ext",
+        "env,md,txt",
+        "--max-files",
+        "24",
+        "--max-chars",
+        "120",
+        "--output",
+        "\{tmp}/repo-redacted-wasmtime.md",
+        tmp,
+      ],
+      "\{tmp}/repo-redacted-wasmtime.md",
+      ["[REDACTED:api-key]"],
+    )
+
+    check_wasmtime(secretscan_wasm, [tmp], ["openai-style api key"])
+
+    check_wasmtime(svgcheck_wasm, ["--file", "\{tmp}/icon.svg"], [
+      "event handler attribute present",
+    ])
+    check_wasmtime(svgcheck_wasm, ["--file", "\{tmp}/icon.svg", "--json"], [
+      "\"scripts\":1",
+    ])
+
+    check_wasmtime(
+      tomlskill_wasm,
+      ["--file", "\{tmp}/config.toml", "--section", "issues"],
+      ["duplicate table: package"],
+    )
+    check_wasmtime(
+      tomlskill_wasm,
+      ["--file", "\{tmp}/config.toml", "--get", "package.version", "--raw"],
+      ["\"1.0.0\""],
+    )
+
+    check_wasmtime(tree_wasm, ["--depth", "2", "\{tmp}/src"], ["nested/"])
+
+    check_wasmtime(
+      pulse_wasm,
+      ["--file", "\{tmp}/input.txt", "--top", "3", "--width", "12"],
+      ["wasm"],
+    )
+  }
+}
+
+///|
+fn main {
+  defer @fs.remove(TMP_DIR, recursive=true, allow_missing=true)
+  run_smoke(TMP_DIR)
+}

@@ -88,8 +88,9 @@ wasmtime run \
 The preload module forwards the current MoonBit `@argparse` wasm exit shim to
 WASI `proc_exit`, which lets help/version handling run under plain Wasmtime.
 
-Use `scripts/smoke.sh` to exercise all commands through `moon run --target wasm`
-and direct `wasmtime` when `wasmtime` is installed.
+Use `moon run --target wasm scripts/smoke.mbtx` to exercise all commands
+through `moon run --target wasm` and direct `wasmtime` when `wasmtime` is
+installed.
 
 ## Cram Tests
 
